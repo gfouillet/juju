@@ -12,6 +12,7 @@ import (
 	"github.com/juju/names/v6"
 	"github.com/juju/tc"
 	"github.com/juju/worker/v5/dependency"
+	dt "github.com/juju/worker/v5/dependency/testing"
 	"github.com/juju/worker/v5/workertest"
 
 	"github.com/juju/juju/agent"
@@ -564,6 +565,21 @@ func (s *ManifoldsSuite) TestManifoldsDependenciesCAAS(c *tc.C) {
 		}),
 		expectedMachineManifoldsWithDependenciesCAAS,
 	)
+}
+
+func (s *ManifoldsSuite) TestFakeControllerWaitsForLocalHTTPServer(c *tc.C) {
+	manifolds := machine.IAASManifolds(machine.ManifoldsConfig{
+		Agent:           &mockAgent{},
+		PreUpgradeSteps: preUpgradeSteps,
+	})
+	machine.ConfigureFakeController(manifolds)
+	c.Assert(dependency.Validate(manifolds), tc.ErrorIsNil)
+	caller := manifolds["api-caller"]
+	c.Check(slices.Contains(caller.Inputs, "http-server"), tc.IsTrue)
+	_, err := caller.Start(c.Context(), dt.StubGetter(map[string]any{
+		"http-server": dependency.ErrMissing,
+	}))
+	c.Assert(err, tc.ErrorIs, dependency.ErrMissing)
 }
 
 var expectedMachineManifoldsWithDependenciesIAAS = map[string][]string{

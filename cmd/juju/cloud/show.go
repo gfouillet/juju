@@ -272,6 +272,15 @@ func (c *showCloudCommand) getLocalCloud() (*CloudDetails, error) {
 	}
 	cloud, ok := details[c.CloudName]
 	if !ok {
+		builtin, err := common.BuiltInCloudByName(c.CloudName)
+		if err == nil {
+			details := makeCloudDetails(c.Store, *builtin)
+			details.Source = "built-in"
+			return details, nil
+		}
+		if !errors.Is(err, errors.NotFound) {
+			return nil, errors.Trace(err)
+		}
 		alternatives := make([]string, 0, len(details))
 		for name := range details {
 			alternatives = append(alternatives, name)

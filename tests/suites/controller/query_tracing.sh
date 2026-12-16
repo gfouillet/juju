@@ -1,8 +1,13 @@
+read_controller_agent_conf() {
+	if [[ ${BOOTSTRAP_PROVIDER} == fake ]]; then
+		podman exec "$(fake_controller_container)" cat /var/lib/juju/agents/machine-0/agent.conf
+	else
+		juju exec -m controller --machine 0 'sudo cat /var/lib/juju/agents/machine-0/agent.conf'
+	fi
+}
+
 cat_query_tracing_enabled_agent_conf() {
-	# shellcheck disable=SC2046
-	# Not using juju_exec_output: sudo cat produces no stderr, so the
-	# stdout/stderr mixing bug does not apply.
-	echo $(juju exec -m controller --machine 0 'sudo cat /var/lib/juju/agents/machine-0/agent.conf' | grep "querytracingenabled")
+	read_controller_agent_conf | sed -n '/querytracingenabled/p'
 }
 
 run_query_tracing_enabled() {
@@ -12,7 +17,9 @@ run_query_tracing_enabled() {
 
 	ensure "query-tracing-enabled" "${file}"
 
-	check_not_contains "$(cat_query_tracing_enabled_agent_conf)" querytracingenabled
+	local initial
+	initial=$(cat_query_tracing_enabled_agent_conf)
+	check_not_contains "${initial}" querytracingenabled
 
 	juju controller-config query-tracing-enabled=true
 
@@ -41,10 +48,7 @@ run_query_tracing_enabled() {
 }
 
 cat_query_tracing_threshold_agent_conf() {
-	# shellcheck disable=SC2046
-	# Not using juju_exec_output: sudo cat produces no stderr, so the
-	# stdout/stderr mixing bug does not apply.
-	echo $(juju exec -m controller --machine 0 'sudo cat /var/lib/juju/agents/machine-0/agent.conf' | grep "querytracingthreshold")
+	read_controller_agent_conf | sed -n '/querytracingthreshold/p'
 }
 
 run_query_tracing_threshold() {

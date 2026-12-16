@@ -1,3 +1,15 @@
+# Both paths exercise the local archive upload. The fake path uses a
+# prebuilt charm so that building the test fixture does not require LXD.
+local_deploy_charm() {
+	if [[ ${BOOTSTRAP_PROVIDER} == fake ]]; then
+		local archive="${TEST_DIR}/$1.charm"
+		juju download ubuntu-lite --no-progress --filepath="${archive}" >&2 || return 1
+		echo "${archive}"
+	else
+		pack_charm ./testcharms/charms/ubuntu-plus
+	fi
+}
+
 # NOTE: when making changes, remember that all the tests here need to be able
 # to run on amd64 AND arm64.
 
@@ -73,6 +85,10 @@ run_deploy_charm_zone_placement_directive() {
 		grep -oP 'availability-zone=\K\S+')
 
 	if [[ -z "${az}" ]]; then
+		if [[ ${BOOTSTRAP_PROVIDER} == fake ]]; then
+			echo "Expected the fake machine to report an availability zone" >&2
+			return 1
+		fi
 		echo "==> TEST SKIPPED: no availability zone reported by provider ${BOOTSTRAP_PROVIDER}"
 		destroy_model "test-deploy-charm-zone-placement"
 		return
@@ -84,8 +100,9 @@ run_deploy_charm_zone_placement_directive() {
 	# real model UUID before sending it to the API server. The domain
 	# layer must recognise the model UUID scope as a provider placement
 	# directive, not attempt to parse it as a container type.
-	# shellcheck disable=SC2046
-	juju deploy $(pack_charm ./testcharms/charms/ubuntu-plus) --to "zone=${az}" ubuntu-zone-placement
+	local archive
+	archive=$(local_deploy_charm zone-placement)
+	juju deploy "${archive}" --to "zone=${az}" ubuntu-zone-placement
 	wait_for "ubuntu-zone-placement" "$(idle_condition "ubuntu-zone-placement")"
 
 	# Verify that the machine hosting the deployed unit is in the
@@ -112,7 +129,7 @@ run_deploy_charm_unsupported_series() {
 
 	# The charm in 3.0/stable only supports jammy and only
 	# one charm has been released to that channel.
-	juju deploy juju-qa-test --channel 3.0/stable --base ubuntu@20.04 | grep -q 'charm or bundle not found for channel' || true
+	check_failure 'charm or bundle not found for channel' juju deploy juju-qa-test --channel 3.0/stable --base ubuntu@20.04
 
 	destroy_model "${testname}"
 }
@@ -151,11 +168,13 @@ run_deploy_local_predeployed_charm() {
 
 	ensure "${model_name}" "${file}"
 
-	# shellcheck disable=SC2046
-	juju deploy $(pack_charm ./testcharms/charms/ubuntu-plus) --base ubuntu@24.04
-	wait_for "ubuntu-plus" "$(idle_condition "ubuntu-plus")"
+	local archive charm=ubuntu-plus
+	if [[ ${BOOTSTRAP_PROVIDER} == fake ]]; then charm=ubuntu-lite; fi
+	archive=$(local_deploy_charm local-predeployed)
+	juju deploy "${archive}" --base ubuntu@24.04
+	wait_for "${charm}" "$(idle_condition "${charm}")"
 
-	juju deploy local:ubuntu-plus-0 another-ubuntu-plus-app
+	juju deploy "local:${charm}-0" another-ubuntu-plus-app
 	wait_for "another-ubuntu-plus-app" "$(idle_condition "another-ubuntu-plus-app")"
 	wait_for "active" '.applications["another-ubuntu-plus-app"] | ."application-status".current'
 
@@ -250,6 +269,10 @@ test_deploy_charms() {
 		run "run_deploy_charm_unsupported_series"
 
 		case "${BOOTSTRAP_PROVIDER:-}" in
+		"fake")
+			run "run_deploy_charm_zone_placement_directive"
+			run "run_deploy_local_predeployed_charm"
+			;;
 		"lxd")
 			if kvm-ok; then
 				run "run_deploy_charm_placement_directive"

@@ -6,18 +6,18 @@ run_user_register() {
 
 	echo "Add user with read rights"
 	juju remove-user -y bob 2>/dev/null || true
-	OUT=$(juju add-user bob)
-	REG_CMD=$(echo $OUT | awk '{for (i=0; i<=NF; i++){if ($i == "register"){print $(i-1)" "$(i)" "$(i+1);exit}}}')
-	if [[ ${REG_CMD} != "juju register "* ]]; then
+	local registration token bob_data
+	registration=$(juju add-user bob)
+	token=$(awk '$1 == "juju" && $2 == "register" { print $3; exit }' <<<"${registration}")
+	if [[ -z ${token} ]]; then
 		echo "unexpected juju register output"
-		echo "${OUT}"
+		return 1
 	fi
 	juju grant bob read "test-user"
 
-	rm -rf /tmp/bob || true
-	mkdir -p /tmp/bob
-	printf 'secret\nsecret\ntest\nsecret\n' | JUJU_DATA=/tmp/bob ${REG_CMD}
-	MODELS=$(JUJU_DATA=/tmp/bob juju models)
+	bob_data=$(mktemp -d "${CREDS_DIR}/register.XXXXXX")
+	printf 'secret\nsecret\ntest\nsecret\n' | JUJU_DATA="${bob_data}" juju register "${token}"
+	MODELS=$(JUJU_DATA="${bob_data}" juju models)
 	check_contains "${MODELS}" "admin/test-user"
 }
 

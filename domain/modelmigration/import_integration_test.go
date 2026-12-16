@@ -31,7 +31,7 @@ import (
 	"github.com/juju/juju/environs"
 	"github.com/juju/juju/environs/config"
 	loggertesting "github.com/juju/juju/internal/logger/testing"
-	_ "github.com/juju/juju/internal/provider/dummy"
+	_ "github.com/juju/juju/internal/provider/dummy/testprovider"
 	jujutesting "github.com/juju/juju/internal/testing"
 	"github.com/juju/juju/internal/uuid"
 )

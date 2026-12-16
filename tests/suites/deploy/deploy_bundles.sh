@@ -64,8 +64,8 @@ run_deploy_bundle_overlay_with_image_id_on_base_bundle() {
 	bundle=./tests/suites/deploy/bundles/overlay_bundle_image_id_on_base_bundle.yaml
 	sed "s/{{IMAGE_ID}}/${ami_id}/g" "${bundle}" >"${TEST_DIR}/overlay_bundle_image_id_on_base_bundle.yaml"
 
-	got=$(juju deploy "${TEST_DIR}/overlay_bundle_image_id_on_base_bundle.yaml" 2>&1 || true)
-	check_contains "${got}" "'image-id' constraint in a base bundle not supported"
+	check_failure "'image-id' constraint in a base bundle not supported" \
+		juju deploy "${TEST_DIR}/overlay_bundle_image_id_on_base_bundle.yaml"
 
 	destroy_model "test-bundles-deploy-overlay-image-id-on-base-bundle"
 }
@@ -80,10 +80,10 @@ run_deploy_bundle_overlay_with_image_id_no_base() {
 	bundle=./tests/suites/deploy/bundles/overlay_bundle_image_id_no_base.yaml
 	sed "s/{{IMAGE_ID}}/${ami_id}/g" "${bundle}" >"${TEST_DIR}/overlay_bundle_image_id_no_base.yaml"
 
-	got=$(juju deploy "${TEST_DIR}/overlay_bundle_image_id_no_base.yaml" 2>&1 || true)
-	check_contains "${got}" 'base must be explicitly provided for "ubuntu" when image-id constraint is used'
+	check_failure 'base must be explicitly provided for "ubuntu" when image-id constraint is used' \
+		juju deploy "${TEST_DIR}/overlay_bundle_image_id_no_base.yaml"
 
-	destroy_model "test-bundles-deploy-overlay-image-id_no_base"
+	destroy_model "test-bundles-deploy-overlay-image-id-no-base"
 }
 
 run_deploy_cmr_bundle() {
@@ -289,7 +289,9 @@ test_deploy_bundles() {
 
 		cd .. || exit
 
-		run "run_deploy_bundle"
+		if [[ ${BOOTSTRAP_PROVIDER} != fake ]]; then
+			run "run_deploy_bundle"
+		fi
 		run "run_deploy_bundle_overlay"
 		# TODO: Restore these tests once export-bundle is restored.
 		# run "run_deploy_exported_charmhub_bundle_with_fixed_revisions"
@@ -298,24 +300,19 @@ test_deploy_bundles() {
 		run "run_deploy_multi_app_single_charm_bundle"
 		run "run_deploy_cmr_bundle"
 
-		# AWS specific image id tests.
-		case "${BOOTSTRAP_PROVIDER:-}" in
-		"ec2")
+		# Only a successful image-based deployment needs an actual AMI.
+		if [[ ${BOOTSTRAP_PROVIDER} == ec2 ]]; then
 			setup_awscli_credential
 			check_dependencies aws
 			add_clean_func "run_cleanup_ami"
 			export ami_id
 			create_ami_and_wait_available "ami_id"
-
 			run "run_deploy_bundle_overlay_with_image_id"
+		fi
+		if [[ ${BOOTSTRAP_PROVIDER} == ec2 || ${BOOTSTRAP_PROVIDER} == fake ]]; then
+			ami_id=${ami_id:-ami-test-validation}
 			run "run_deploy_bundle_overlay_with_image_id_on_base_bundle"
 			run "run_deploy_bundle_overlay_with_image_id_no_base"
-			;;
-		*)
-			echo "==> TEST SKIPPED: deploy_bundle_with_image_id - tests for AWS only"
-			echo "==> TEST SKIPPED: deploy_bundle_with_image_id_on_base_bundle - tests for AWS only"
-			echo "==> TEST SKIPPED: deploy_bundle_with_image_id_no_base - tests for AWS only"
-			;;
-		esac
+		fi
 	)
 }

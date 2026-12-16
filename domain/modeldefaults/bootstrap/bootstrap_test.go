@@ -18,7 +18,7 @@ import (
 	"github.com/juju/juju/domain/modeldefaults/state"
 	schematesting "github.com/juju/juju/domain/schema/testing"
 	"github.com/juju/juju/environs/config"
-	_ "github.com/juju/juju/internal/provider/dummy"
+	_ "github.com/juju/juju/internal/provider/dummy/testprovider"
 )
 
 type bootstrapSuite struct {

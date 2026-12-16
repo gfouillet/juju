@@ -301,7 +301,7 @@ run_provisioning_controller_model() {
 	fi
 	echo "Controller model machine provisioned with instance-id: ${instance_id}"
 
-	juju remove-machine 1 --force --no-wait
+	juju remove-machine 1 --force --no-wait --no-prompt
 }
 
 # run_provisioning_parallel_machines verifies that multiple machines can be

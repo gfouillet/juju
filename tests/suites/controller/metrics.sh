@@ -2,12 +2,16 @@ run_metrics() {
 	echo
 
 	juju switch controller
-	OUT=$(
-		juju ssh 0 <<EOF
+	if [[ ${BOOTSTRAP_PROVIDER} == fake ]]; then
+		OUT=$(podman exec "$(fake_controller_container)" juju-introspect --agent=machine-0 metrics)
+	else
+		OUT=$(
+			juju ssh 0 <<EOF
 . /etc/profile.d/juju-introspection.sh
 juju_metrics
 EOF
-	)
+		)
+	fi
 	check_contains "${OUT}" juju_apiserver_connections
 
 }

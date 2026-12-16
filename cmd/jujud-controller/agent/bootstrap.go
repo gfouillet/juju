@@ -201,6 +201,12 @@ func (c *BootstrapCommand) Run(ctx *cmd.Context) error {
 		Config:         args.ControllerModelConfig,
 	}
 
+	initialize := c.DqliteInitializer
+	if args.ControllerCloud.Type == "fake" {
+		restoreFakeController(args.ControllerModelConfig.UUID())
+		initialize = withFakeCloud(initialize)
+	}
+
 	var env environs.BootstrapEnviron
 	if isCAAS {
 		env, err = environsNewCAAS(ctx, openParams, environs.NoopCredentialInvalidator())
@@ -319,7 +325,7 @@ func (c *BootstrapCommand) Run(ctx *cmd.Context) error {
 			AdminUser:                 adminTag,
 			StateInitializationParams: args,
 			BootstrapMachineAddresses: addrs,
-			BootstrapDqlite:           c.DqliteInitializer,
+			BootstrapDqlite:           initialize,
 			Logger:                    internallogger.GetLogger("juju.agent.bootstrap"),
 		})
 		if err != nil {

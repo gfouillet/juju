@@ -6,6 +6,12 @@ test_secrets_k8s() {
 
 	set_verbosity
 
+	if [[ ${BOOTSTRAP_PROVIDER} == fake ]]; then
+		bootstrap "test-secrets" "${TEST_DIR}/test-secrets.log"
+		test_add_multiple_secrets_parallel
+		destroy_controller "test-secrets"
+		return
+	fi
 	if [[ ${BOOTSTRAP_PROVIDER} != "k8s" ]]; then
 		echo "==> TEST SKIPPED: test_secrets_k8s test runs on k8s only"
 		return

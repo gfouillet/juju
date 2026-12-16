@@ -8,7 +8,11 @@ run_empty_resource_fileobjectstore() {
 
 	touch "${TEST_DIR}/empty-file.txt"
 	juju deploy juju-qa-test qa
-	wait_for "qa" "$(idle_condition "qa")"
+	if [[ ${BOOTSTRAP_PROVIDER} == fake ]]; then
+		juju resources qa --format=json | yq -r '.resources[].name' | check '^foo-file$'
+	else
+		wait_for "qa" "$(idle_condition "qa")"
+	fi
 	juju attach-resource qa foo-file="${TEST_DIR}/empty-file.txt"
 
 	destroy_model "test-${name}"

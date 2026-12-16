@@ -367,10 +367,10 @@ run_test_add_multiple_secrets_parallel() {
 			if ! juju show-secret "$id" >/dev/null; then
 				missing=$((missing + 1))
 			fi
-		done < <(sed -n 's/^[[:space:]]*secret:[[:space:]]*//p' "$log_file")
+		done < <(sed -n 's/^[[:space:]]*secret:[[:space:]]*//p' "$log_file" | sort -u)
 
-		if [ "$missing" -gt 0 ]; then
-			echo "Failed: $missing of $total secret IDs not found."
+		if [[ $missing -gt 0 || $total -ne 100 ]]; then
+			echo "Expected 100 distinct readable secrets, got $total IDs with $missing missing."
 			return 1
 		fi
 		echo "Success: all $total secret IDs found."

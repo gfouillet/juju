@@ -12,7 +12,9 @@ run_refresh_local() {
 
 	ensure "${model_name}" "${file}"
 
-	juju download ubuntu --no-progress - >"${charm_name}"
+	local fixture=ubuntu
+	if [[ ${BOOTSTRAP_PROVIDER} == fake ]]; then fixture=ubuntu-lite; fi
+	juju download "${fixture}" --no-progress --filepath="${charm_name}"
 	juju deploy "${charm_name}" ubuntu
 	wait_for "ubuntu" "$(idle_condition "ubuntu")"
 	old_revision=$(application_charm_rev "ubuntu")
@@ -26,7 +28,7 @@ run_refresh_local() {
 	fi
 
 	wait_for "ubuntu" "$(charm_rev "ubuntu" "${revision}")"
-	wait_for "ubuntu" "$(idle_condition "ubuntu")"
+	wait_for_current_unit_revision ubuntu
 
 	destroy_model "${model_name}"
 }
@@ -85,7 +87,7 @@ run_refresh_channel() {
 
 	wait_for "juju-qa-test" "$(charm_rev "juju-qa-test" "${revision}")"
 	wait_for "juju-qa-test" "$(charm_channel "juju-qa-test" "2.0/edge")"
-	wait_for "juju-qa-test" "$(idle_condition "juju-qa-test")"
+	wait_for_current_unit_revision juju-qa-test
 
 	destroy_model "${model_name}"
 }
@@ -109,7 +111,7 @@ run_refresh_channel_no_new_revision() {
 
 	wait_for "juju-qa-fixed-rev" "$(charm_channel "juju-qa-fixed-rev" "latest/edge")"
 	wait_for "juju-qa-fixed-rev" "$(charm_rev "juju-qa-fixed-rev" "${cs_revision}")"
-	wait_for "juju-qa-fixed-rev" "$(idle_condition "juju-qa-fixed-rev")"
+	wait_for_current_unit_revision juju-qa-fixed-rev
 
 	destroy_model "${model_name}"
 }
@@ -130,7 +132,7 @@ run_refresh_revision() {
 	juju refresh juju-qa-test --revision 23
 	wait_for "juju-qa-test" "$(charm_rev "juju-qa-test" "23")"
 	wait_for "juju-qa-test" "$(charm_channel "juju-qa-test" "latest/stable")"
-	wait_for "juju-qa-test" "$(idle_condition "juju-qa-test")"
+	wait_for_current_unit_revision juju-qa-test
 	old_revision=$(application_charm_rev "juju-qa-test")
 
 	# do a generic refresh, should pick up revision from latest stable
@@ -145,7 +147,7 @@ run_refresh_revision() {
 
 	wait_for "juju-qa-test" "$(charm_rev "juju-qa-test" "${revision}")"
 	wait_for "juju-qa-test" "$(charm_channel "juju-qa-test" "latest/stable")"
-	wait_for "juju-qa-test" "$(idle_condition "juju-qa-test")"
+	wait_for_current_unit_revision juju-qa-test
 
 	destroy_model "${model_name}"
 }

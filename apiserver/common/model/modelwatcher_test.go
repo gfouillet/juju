@@ -22,7 +22,7 @@ import (
 	"github.com/juju/juju/environs/bootstrap"
 	"github.com/juju/juju/environs/cmd"
 	"github.com/juju/juju/environs/config"
-	_ "github.com/juju/juju/internal/provider/dummy"
+	_ "github.com/juju/juju/internal/provider/dummy/testprovider"
 	"github.com/juju/juju/internal/testing"
 	"github.com/juju/juju/rpc/params"
 )

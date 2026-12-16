@@ -47,7 +47,7 @@ test_firewall() {
 	esac
 
 	case "${BOOTSTRAP_PROVIDER:-}" in
-	"ec2")
+	"ec2" | "fake")
 		test_bundle_with_exposed_endpoints
 		;;
 	*)

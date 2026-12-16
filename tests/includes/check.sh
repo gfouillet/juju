@@ -127,3 +127,14 @@ check() {
 		return 1
 	fi
 }
+
+# Check both the exit status and the diagnostic from a rejected CLI operation.
+check_failure() {
+	local expected=$1 output
+	shift
+	if output=$("$@" 2>&1); then
+		echo "Expected $1 $2 to fail" >&2
+		return 1
+	fi
+	check_contains "${output}" "${expected}"
+}

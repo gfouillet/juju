@@ -247,9 +247,18 @@ func MachineAgentFactoryFn(
 	rootDir string,
 ) machineAgentFactoryFnType {
 	return func(agentTag names.Tag, isCaasAgent bool) (*MachineAgent, error) {
+		isFatal := agenterrors.IsFatal
+		if cfg := agentConfWriter.CurrentConfig(); cfg != nil && cfg.Value(agent.ProviderType) == "fake" {
+			// A process restart would discard dummy's live instances. The
+			// inner engine still stops on ErrRestartAgent. Its runner
+			// rebuilds the workers using the updated agent configuration.
+			isFatal = func(err error) bool {
+				return !errors.Is(err, internalworker.ErrRestartAgent) && agenterrors.IsFatal(err)
+			}
+		}
 		runner, err := worker.NewRunner(worker.RunnerParams{
 			Name:          "machine",
-			IsFatal:       agenterrors.IsFatal,
+			IsFatal:       isFatal,
 			MoreImportant: agenterrors.MoreImportant,
 			RestartDelay:  internalworker.RestartDelay,
 			Logger:        internalworker.WrapLogger(logger),
@@ -475,6 +484,9 @@ func (a *MachineAgent) Run(ctx *cmd.Context) (err error) {
 	}
 
 	agentConfig := a.CurrentConfig()
+	if agentConfig.Value(agent.ProviderType) == "fake" {
+		restoreFakeController(agentConfig.Model().Id())
+	}
 	agentName := a.Tag().String()
 	machineLock, err := machinelock.New(machinelock.Config{
 		AgentName:   agentName,
@@ -600,6 +612,8 @@ func (a *MachineAgent) makeEngineCreator(
 		manifolds := iaasMachineManifolds(manifoldsCfg)
 		if a.isCaasAgent {
 			manifolds = caasMachineManifolds(manifoldsCfg)
+		} else if a.CurrentConfig().Value(agent.ProviderType) == "fake" {
+			machine.ConfigureFakeController(manifolds)
 		}
 		if err := dependency.Install(eng, manifolds); err != nil {
 			if err := worker.Stop(eng); err != nil {

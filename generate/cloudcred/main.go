@@ -14,7 +14,7 @@ import (
 
 	"github.com/juju/juju/environs"
 	_ "github.com/juju/juju/internal/provider/all"
-	_ "github.com/juju/juju/internal/provider/dummy"
+	_ "github.com/juju/juju/internal/provider/dummy/testprovider"
 )
 
 var file = flag.String("o", "", "`file` to write.")

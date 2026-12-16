@@ -22,7 +22,10 @@ run_status_filters() {
 	echo "${OUT}" | yq '.applications.b.units | has("b/1")' | check "true"
 
 	# Determine which unit of application a holds leadership.
-	a_leader=$(echo "${OUT}" | yq '.applications.a.units | to_entries[] | select(.value.leader == true) | .key')
+	leader_query='.applications.a.units | to_entries[] | select(.value.leader == true) | .key'
+	wait_for '^a/[01]$' "${leader_query}"
+	a_leader=$(juju status --format json | yq -r "${leader_query}")
+	check '^a/[01]$' <<<"${a_leader}"
 	echo "Leader of a: ${a_leader}"
 
 	# Filter by application name: only app a and its units should appear.
@@ -38,7 +41,7 @@ run_status_filters() {
 
 	# Filter by a/leader: only the leader unit should appear.
 	OUT=$(juju status --format yaml a/leader 2>/dev/null)
-	echo "${OUT}" | yq '.applications.a.units | keys | .[]' | check "${a_leader}"
+	echo "${OUT}" | yq -r '.applications.a.units | keys | .[]' | check "^${a_leader}$"
 	check_not_contains "$(echo "${OUT}" | yq '.applications | keys | .[]')" "b"
 
 	# Filter by machine 0: machine 0 and its unit should appear; no other

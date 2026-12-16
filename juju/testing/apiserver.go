@@ -64,7 +64,7 @@ import (
 	loggertesting "github.com/juju/juju/internal/logger/testing"
 	internalobjectstore "github.com/juju/juju/internal/objectstore"
 	objectstoretesting "github.com/juju/juju/internal/objectstore/testing"
-	_ "github.com/juju/juju/internal/provider/dummy"
+	_ "github.com/juju/juju/internal/provider/dummy/testprovider"
 	"github.com/juju/juju/internal/services"
 	coretesting "github.com/juju/juju/internal/testing"
 	"github.com/juju/juju/internal/uuid"
@@ -125,6 +125,9 @@ type ApiServerSuite struct {
 	LeaseManager      *lease.Manager
 	ObjectStoreGetter objectstore.ObjectStoreGetter
 	Clock             testclock.AdvanceableClock
+
+	// LoopbackOnly restricts the API listener to the IPv4 loopback address.
+	LoopbackOnly bool
 
 	// These attributes are set before SetUpTest to indicate we want to
 	// set up the api server with real components instead of stubs.
@@ -189,10 +192,12 @@ func (s *ApiServerSuite) setupHttpServer(c *tc.C) {
 	tlsConfig.ServerName = "juju-apiserver"
 	tlsConfig.Certificates = []tls.Certificate{*coretesting.ServerTLSCert}
 
-	// Note that we can't listen on localhost here because
-	// TestAPIServerCanListenOnBothIPv4AndIPv6 assumes
-	// that we listen on IPv6 too, and listening on localhost does not do that.
-	listener, err := net.Listen("tcp", ":0")
+	// TestAPIServerCanListenOnBothIPv4AndIPv6 needs a dual-stack default.
+	address := ":0"
+	if s.LoopbackOnly {
+		address = "127.0.0.1:0"
+	}
+	listener, err := net.Listen("tcp", address)
 	c.Assert(err, tc.ErrorIsNil)
 	s.httpServer = &httptest.Server{
 		Listener: listener,
@@ -316,7 +321,10 @@ func (s *ApiServerSuite) setupAPIServer(c *tc.C, controllerCfg controller.Config
 	err = authenticator.AddHandlers(s.mux)
 	c.Assert(err, tc.ErrorIsNil)
 
-	cfg.EphemeralProviderFactory = &noopEphemeralProviderFactory{}
+	cfg.EphemeralProviderFactory = s.ProviderFactory
+	if cfg.EphemeralProviderFactory == nil {
+		cfg.EphemeralProviderFactory = &noopEphemeralProviderFactory{}
+	}
 
 	s.Server, err = apiserver.NewServer(c.Context(), cfg)
 	c.Assert(err, tc.ErrorIsNil)

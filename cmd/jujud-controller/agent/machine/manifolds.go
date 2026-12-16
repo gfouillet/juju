@@ -1342,6 +1342,25 @@ func CAASManifolds(config ManifoldsConfig) dependency.Manifolds {
 	})
 }
 
+// ConfigureFakeController adapts the IAAS workers to a single local controller.
+func ConfigureFakeController(manifolds dependency.Manifolds) {
+	// Simulated units never execute charm hooks on the controller.
+	delete(manifolds, deployerName)
+
+	// Machine 0 connects to its own API. The HTTP worker binds its socket
+	// before starting, so its availability can wake the caller immediately.
+	caller := manifolds[apiCallerName]
+	start := caller.Start
+	caller.Inputs = append(caller.Inputs, httpServerName)
+	caller.Start = func(ctx context.Context, getter dependency.Getter) (worker.Worker, error) {
+		if err := getter.Get(httpServerName, nil); err != nil {
+			return nil, err
+		}
+		return start(ctx, getter)
+	}
+	manifolds[apiCallerName] = caller
+}
+
 func mergeManifolds(config ManifoldsConfig, manifolds dependency.Manifolds) dependency.Manifolds {
 	result := commonManifolds(config)
 	maps.Copy(result, manifolds)

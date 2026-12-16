@@ -36,15 +36,14 @@ func CloudOrProvider(cloudName string, cloudByNameFunc func(string) (*jujucloud.
 		if !errors.Is(err, errors.NotFound) {
 			return nil, err
 		}
-		builtInClouds, err := BuiltInClouds()
+		builtIn, err := BuiltInCloudByName(cloudName)
+		if errors.Is(err, errors.NotFound) {
+			return nil, errors.NotValidf("cloud %v", cloudName)
+		}
 		if err != nil {
 			return nil, errors.Trace(err)
 		}
-		if builtIn, ok := builtInClouds[cloudName]; !ok {
-			return nil, errors.NotValidf("cloud %v", cloudName)
-		} else {
-			cloud = &builtIn
-		}
+		cloud = builtIn
 	}
 	return cloud, nil
 }
@@ -109,19 +108,34 @@ func CloudByName(cloudName string) (*jujucloud.Cloud, error) {
 	if err != nil {
 		if errors.Is(err, errors.NotFound) {
 			// Check built in clouds like localhost (lxd).
-			builtinClouds, err := BuiltInClouds()
-			if err != nil {
-				return nil, errors.Trace(err)
-			}
-			aCloud, found := builtinClouds[cloudName]
-			if !found {
-				return nil, errors.NotFoundf("cloud %s", cloudName)
-			}
-			return &aCloud, nil
+			return BuiltInCloudByName(cloudName)
 		}
 		return nil, errors.Trace(err)
 	}
 	return cloud, nil
+}
+
+// BuiltInCloudByName asks providers to resolve an explicitly named cloud.
+func BuiltInCloudByName(name string) (*jujucloud.Cloud, error) {
+	for _, providerType := range environs.RegisteredProviders() {
+		p, err := environs.Provider(providerType)
+		if err != nil {
+			return nil, errors.Trace(err)
+		}
+		detector, ok := p.(environs.CloudDetector)
+		if !ok {
+			continue
+		}
+		cloud, err := detector.DetectCloud(name)
+		if errors.Is(err, errors.NotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, errors.Annotatef(err, "detecting cloud %q for provider %q", name, providerType)
+		}
+		return &cloud, nil
+	}
+	return nil, errors.NotFoundf("cloud %s", name)
 }
 
 // CloudSchemaByType returns the Schema for a given cloud type.

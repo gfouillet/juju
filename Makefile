@@ -308,6 +308,11 @@ juju:
 ## juju: Install juju without updating dependencies
 	${run_go_install}
 
+.PHONY: fake-provider
+fake-provider: juju jujud-controller juju-metadata
+## fake-provider: Prepare the installed Linux controller for local bootstrap
+	tests/tools/fake-provider/package-controller.sh "$(GO_INSTALL_PATH)" "$(GO_INSTALL_PATH)/fake-provider"
+
 .PHONY: jujuc
 jujuc: PACKAGE = github.com/juju/juju/cmd/jujuc
 jujuc:

@@ -2,7 +2,7 @@
 // Licensed under the AGPLv3, see LICENCE file for details.
 
 // Package dummy implements an environment provider for testing
-// purposes, registered with environs under the name "dummy".
+// purposes. Import the testprovider subpackage to register it as "dummy".
 //
 // The configuration data also accepts a "broken" property
 // of type boolean. If this is non-empty, any operation

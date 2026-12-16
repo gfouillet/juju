@@ -88,7 +88,7 @@ run_recursive_subordinate_units() {
 }
 
 test_recursive_subordinate_units() {
-	if [ "$(skip 'test_recursive_subordinate_units')" ]; then
+	if [[ ${BOOTSTRAP_PROVIDER} == fake || -n $(skip test_recursive_subordinate_units) ]]; then
 		echo "==> TEST SKIPPED: recursive subordinate unit tests"
 		return
 	fi

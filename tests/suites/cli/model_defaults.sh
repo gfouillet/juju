@@ -34,12 +34,14 @@ run_model_defaults_boolean() {
 }
 
 run_model_defaults_region_aws() {
+	local region=aws/ca-central-1
+	if [[ ${BOOTSTRAP_PROVIDER} == fake ]]; then region=${BOOTSTRAPPED_CLOUD_REGION}; fi
 	echo
 
-	juju model-defaults --cloud "${BOOTSTRAPPED_CLOUD}" --format=json test-mode | yq '."test-mode"."default"'
-	juju model-defaults --cloud "${BOOTSTRAPPED_CLOUD}" --format=yaml aws/ca-central-1 test-mode=true
-	juju model-defaults --cloud "${BOOTSTRAPPED_CLOUD}" --format=json aws/ca-central-1 test-mode | yq '."test-mode".regions[0].value' | grep '^true$'
-	juju model-defaults --cloud "${BOOTSTRAPPED_CLOUD}" --format=json test-mode | yq '."test-mode".regions[]|select(.name=="ca-central-1").value' | grep '^true$'
+	juju model-defaults --cloud "${BOOTSTRAPPED_CLOUD}" --format=json test-mode | yq -e '."test-mode"."default" == false' | check '^true$'
+	juju model-defaults --region="${region}" --format=yaml test-mode=true
+	juju model-defaults --region="${region}" --format=json test-mode | yq -e '."test-mode".regions[0].value == true' | check '^true$'
+	juju model-defaults --cloud "${BOOTSTRAPPED_CLOUD}" --format=json test-mode | REGION="${region#*/}" yq -e '."test-mode".regions[] | select(.name == strenv(REGION)).value == true' | check '^true$'
 }
 
 test_model_defaults() {
@@ -62,7 +64,7 @@ test_model_defaults() {
 		run "run_model_defaults_boolean"
 
 		case "${BOOTSTRAP_PROVIDER-}" in
-		"ec2")
+		"ec2" | "fake")
 			run "run_model_defaults_region_aws"
 			;;
 		*)

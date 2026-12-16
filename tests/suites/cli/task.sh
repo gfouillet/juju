@@ -17,7 +17,8 @@ test_cli() {
 	test_local_charms
 	test_model_config
 	test_model_defaults
-	test_model_constraints
+	# The model-config subtest can leave a destroyed model selected.
+	JUJU_MODEL="${BOOTSTRAPPED_JUJU_CTRL_NAME}:test-cli" test_model_constraints
 	test_unregister
 	test_block_commands
 	test_diff_bundle

@@ -8,7 +8,7 @@ run_block_destroy_model() {
 	ensure "${model_name}" "${file}"
 
 	juju disable-command destroy-model
-	juju destroy-model --no-prompt ${model_name} | grep -q 'the operation has been blocked' || true
+	check_failure 'blocked' juju destroy-model --no-prompt ${model_name}
 
 	juju enable-command destroy-model
 	destroy_model "${model_name}"
@@ -31,18 +31,22 @@ run_block_remove_object() {
 
 	# juju status should still work when 'remove-object' commands
 	# are disabled.
-	wait_for "ntp" "$(idle_subordinate_condition "ntp" "ubuntu" 0)"
+	if [[ ${BOOTSTRAP_PROVIDER} == fake ]]; then
+		wait_for "ntp" '.applications.ubuntu.relations["juju-info"][]'
+	else
+		wait_for "ntp" "$(idle_subordinate_condition "ntp" "ubuntu" 0)"
+	fi
 
-	juju destroy-model --no-prompt ${model_name} | grep -q 'the operation has been blocked' || true
-	juju remove-application ntp | grep -q 'the operation has been blocked' || true
-	juju remove-relation ntp ubuntu | grep -q 'the operation has been blocked' || true
-	juju remove-unit ubuntu/0 | grep -q 'the operation has been blocked' || true
+	check_failure 'blocked' juju destroy-model --no-prompt ${model_name}
+	check_failure 'blocked' juju remove-application --no-prompt ntp
+	check_failure 'blocked' juju remove-relation ntp ubuntu
+	check_failure 'blocked' juju remove-unit --no-prompt ubuntu/0
 
 	juju enable-command remove-object
 
 	juju remove-relation ntp ubuntu
-	juju remove-application ntp
-	juju remove-unit ubuntu/0
+	juju remove-application --no-prompt ntp
+	juju remove-unit --no-prompt ubuntu/0
 
 	destroy_model "${model_name}"
 }
@@ -64,18 +68,22 @@ run_block_all() {
 	# juju status and offers should still work when 'all' commands
 	# are disabled.
 	juju status --format json | yq '.applications | .["ubuntu"] | .exposed' | check true
-	juju offers | grep -q 'Offer' || true
+	juju offers --format=json >/dev/null
 
-	juju deploy ntp --base ubuntu@24.04 | grep -q 'the operation has been blocked' || true
-	juju integrate ntp ubuntu | grep -q 'the operation has been blocked' || true
-	juju unexpose ubuntu | grep -q 'the operation has been blocked' || true
+	check_failure 'blocked' juju deploy ntp --base ubuntu@24.04
+	check_failure 'blocked' juju integrate ntp ubuntu
+	check_failure 'blocked' juju unexpose ubuntu
 
 	juju enable-command all
 
 	juju deploy ntp --base ubuntu@24.04
 	juju integrate ntp ubuntu
 
-	wait_for "ntp" "$(idle_subordinate_condition "ntp" "ubuntu" 0)"
+	if [[ ${BOOTSTRAP_PROVIDER} == fake ]]; then
+		wait_for "ntp" '.applications.ubuntu.relations["juju-info"][]'
+	else
+		wait_for "ntp" "$(idle_subordinate_condition "ntp" "ubuntu" 0)"
+	fi
 
 	juju unexpose ubuntu
 	juju status --format json | yq '.applications | .["ubuntu"] | .exposed' | check false

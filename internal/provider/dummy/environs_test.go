@@ -10,6 +10,7 @@ import (
 
 	"github.com/juju/juju/cloud"
 	"github.com/juju/juju/core/constraints"
+	"github.com/juju/juju/core/instance"
 	jujuversion "github.com/juju/juju/core/version"
 	"github.com/juju/juju/environs"
 	"github.com/juju/juju/environs/bootstrap"
@@ -100,6 +101,19 @@ func (s *suite) TestAvailabilityZone(c *tc.C) {
 	c.Check(hwc.Arch, tc.NotNil)
 	c.Assert(hwc.RootDiskSource, tc.NotNil)
 	c.Check(*hwc.RootDiskSource, tc.Equals, "test-storage-pool")
+}
+
+func (s *suite) TestRetryCreateModelResourcesPreservesInstances(c *tc.C) {
+	env := s.bootstrapTestEnviron(c)
+	ctx := c.Context()
+	c.Cleanup(func() { c.Check(env.Destroy(ctx), tc.ErrorIsNil) })
+	inst, _ := jujutesting.AssertStartInstanceWithConstraints(c, env, s.ControllerUUID, "1", constraints.Value{})
+	err := env.(environs.ModelResources).CreateModelResources(ctx, environs.CreateParams{})
+	c.Assert(err, tc.ErrorIsNil)
+	instances, err := env.Instances(ctx, []instance.Id{inst.Id()})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Assert(instances, tc.HasLen, 1)
+	c.Check(instances[0].Id(), tc.Equals, inst.Id())
 }
 
 func (s *suite) TestSupportsSpaces(c *tc.C) {

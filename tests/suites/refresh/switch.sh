@@ -29,7 +29,7 @@ run_refresh_switch_local_to_ch_channel() {
 
 	wait_for "refresher" "$(charm_rev "refresher" "${revision}")"
 	wait_for "refresher" "$(charm_channel "refresher" "latest/edge")"
-	wait_for "refresher" "$(idle_condition "refresher")"
+	wait_for_current_unit_revision refresher
 
 	destroy_model "${model_name}"
 }

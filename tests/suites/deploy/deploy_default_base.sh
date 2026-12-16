@@ -1,3 +1,11 @@
+deploy_base_fixture() {
+	if [[ ${BOOTSTRAP_PROVIDER} == fake ]]; then
+		juju deploy ubuntu-lite ubuntu "$@"
+	else
+		juju deploy ubuntu --storage "files=tmpfs" "$@"
+	fi
+}
+
 run_deploy_default_series() {
 	echo
 
@@ -7,7 +15,7 @@ run_deploy_default_series() {
 	ensure "${model_name}" "${file}"
 
 	juju model-config default-base=ubuntu@24.04
-	juju deploy ubuntu --storage "files=tmpfs"
+	deploy_base_fixture
 	wait_for "ubuntu" "$(idle_condition "ubuntu")"
 
 	ubuntu_base_name=$(juju status --format=json | yq ".applications.ubuntu.base.name")
@@ -26,8 +34,8 @@ run_deploy_not_default_series() {
 
 	ensure "${model_name}" "${file}"
 
-	juju model-config default-base=ubuntu@24.04
-	juju deploy ubuntu --storage "files=tmpfs" --base ubuntu@24.04
+	juju model-config default-base=ubuntu@22.04
+	deploy_base_fixture --base ubuntu@24.04
 	wait_for "ubuntu" "$(idle_condition "ubuntu")"
 
 	ubuntu_base_name=$(juju status --format=json | yq ".applications.ubuntu.base.name")

@@ -59,6 +59,14 @@ idle_condition() {
 	echo ".applications | to_entries[] | select((${path}[\"juju-status\"].current == \"idle\") and (${path}[\"workload-status\"].current != \"error\")) | .key"
 }
 
+# status reports upgrading-from while the unit still has its previous charm.
+wait_for_current_unit_revision() {
+	local app=$1 unit="$1/0"
+	wait_for "${unit}" ".applications[\"${app}\"].units | to_entries[] |
+		select(.key == \"${unit}\" and .value[\"juju-status\"].current == \"idle\" and
+		.value[\"workload-status\"].current != \"error\" and .value[\"upgrading-from\"] == null) | .key"
+}
+
 active_idle_condition() {
 	local name unit_index
 

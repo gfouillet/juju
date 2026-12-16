@@ -3,46 +3,17 @@ run_controller_credentials() {
 
 	juju show-cloud --controller "${BOOTSTRAPPED_JUJU_CTRL_NAME}" aws 2>/dev/null || juju add-cloud --controller "${BOOTSTRAPPED_JUJU_CTRL_NAME}" aws --force
 	juju add-credential aws -f "./tests/suites/credential/credentials-data/fake-credentials.yaml" --controller "${BOOTSTRAPPED_JUJU_CTRL_NAME}"
-	OUT=$(juju credentials --controller "${BOOTSTRAPPED_JUJU_CTRL_NAME}" --format=json 2>/dev/null | yq '.[].aws."cloud-credentials"')
+	local filter='."controller-credentials".aws."cloud-credentials"."fake-credential-name"'
+	local credential
+	credential=$(juju credentials aws --controller "${BOOTSTRAPPED_JUJU_CTRL_NAME}" --format=json | yq -e -o=json -I=0 "${filter}")
+	yq -e '."auth-type" == "access-key" and (.details | length) == 1 and .details."access-key" == "fake-access-key"' <<<"${credential}" | check '^true$'
 
-	EXPECTED=$(
-		cat <<'EOF'
-  "fake-credential-name": {
-    "auth-type": "access-key",
-    "details": {
-      "access-key": "fake-access-key"
-    }
-  }
-EOF
-	)
-	# Controller has more than one credential, just check the one we added.
-	if [[ ${OUT} != *"${EXPECTED}"* ]]; then
-		echo "expected ${EXPECTED}, got ${OUT}"
-		exit 1
-	fi
-
-	OUT=$(juju credentials --controller ${BOOTSTRAPPED_JUJU_CTRL_NAME} --show-secrets --format=json 2>/dev/null | yq '.[].aws."cloud-credentials"')
-	EXPECTED=$(
-		cat <<'EOF'
-  "fake-credential-name": {
-    "auth-type": "access-key",
-    "details": {
-      "access-key": "fake-access-key",
-      "secret-key": "fake-secret-key"
-    }
-  }
-
-EOF
-	)
-	# Controller has more than one credential, just check the one we added.
-	if [[ ${OUT} != *"${EXPECTED}"* ]]; then
-		echo "expected ${EXPECTED}, got ${OUT}"
-		exit 1
-	fi
+	credential=$(juju credentials aws --controller "${BOOTSTRAPPED_JUJU_CTRL_NAME}" --show-secrets --format=json | yq -e -o=json -I=0 "${filter}")
+	yq -e '."auth-type" == "access-key" and (.details | length) == 2 and .details."access-key" == "fake-access-key" and .details."secret-key" == "fake-secret-key"' <<<"${credential}" | check '^true$'
 }
 
 test_controller_credentials() {
-	if [ "$(skip 'test_credentials')" ]; then
+	if [ "$(skip 'test_controller_credentials' 'test_credentials')" ]; then
 		echo "==> TEST SKIPPED: credentials"
 		return
 	fi

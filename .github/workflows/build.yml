@@ -42,3 +42,14 @@ jobs:
         if: github.event_name != 'merge_group' || (matrix.platform.os == 'linux' && matrix.platform.arch == 'amd64')
         run: |
           GOOS=${{ matrix.platform.os }} GOARCH=${{ matrix.platform.arch }} make go-build
+
+      - name: Deploy ubuntu-lite with the built client and controller
+        if: matrix.platform.os == 'linux' && matrix.platform.arch == 'amd64'
+        working-directory: tests
+        run: |
+          sudo apt-get install -y podman uidmap slirp4netns busybox-static shellcheck
+          command -v yq >/dev/null || sudo snap install yq
+          podman pull public.ecr.aws/ubuntu/ubuntu:24.04
+          export PATH="$GITHUB_WORKSPACE/_build/linux_amd64/bin:$PATH"
+          juju clouds --client --all --format=json | yq -e 'has("aws") and (has("fake") | not)'
+          ./main.sh -p fake deploy run_deploy_charm

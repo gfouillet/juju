@@ -25,7 +25,7 @@ OPTIND=1
 VERBOSE=1
 RUN_ALL="false"
 SKIP_LIST=""
-RUN_LIST=""
+RUN_LIST="${RUN_LIST:-}"
 ARTIFACT_FILE=""
 OUTPUT_FILE=""
 
@@ -116,7 +116,7 @@ show_help() {
 	echo "¯¯¯¯¯¯"
 	echo "Flags should appear $(red 'before') arguments."
 	echo ""
-	echo "cmd [-h] [-v] [-A] [-s test] [-a file] [-x file] [-r] [-l controller] [-p provider type <lxd|aws|google|azure|unmanaged|k8s|vsphere|maas>]"
+	echo "cmd [-h] [-v] [-A] [-s test] [-a file] [-x file] [-r] [-l controller] [-p provider type <fake|lxd|aws|google|azure|unmanaged|k8s|vsphere|maas>]"
 	echo ""
 	echo "    $(green './main.sh -h')        Display this help message"
 	echo "    $(green './main.sh -v')        Verbose and debug messages"
@@ -127,7 +127,7 @@ show_help() {
 	echo "    $(green './main.sh -x')        Output file from streaming the output"
 	echo "    $(green './main.sh -r')        Reuse bootstrapped controller between testing suites"
 	echo "    $(green './main.sh -l')        Local bootstrapped controller name to reuse"
-	echo "    $(green './main.sh -p')        Bootstrap provider to use when bootstrapping <lxd|aws|google|azure|unmanaged|k8s|openstack|vsphere|maas>"
+	echo "    $(green './main.sh -p')        Bootstrap provider to use when bootstrapping <fake|lxd|aws|google|azure|unmanaged|k8s|openstack|vsphere|maas>"
 	echo "                                     vsphere assumes juju boston vsphere for image metadata generation"
 	echo "                                     openstack assumes providing image data directly is not required"
 	echo "    $(green './main.sh -c')        Cloud name to use when bootstrapping, must be one of provider types listed above"
@@ -398,8 +398,14 @@ run_test() {
 		push_daemon_scope
 		local expected_scope_depth
 		expected_scope_depth=${DAEMON_SCOPE_DEPTH}
-		# shellcheck disable=SC2064
-		trap "pop_daemon_scope ${expected_scope_depth}" EXIT
+		if [[ ${BOOTSTRAP_PROVIDER} == fake ]]; then
+			setup_fake_controller
+			# shellcheck disable=SC2064
+			trap "stop_fake_controller; pop_daemon_scope ${expected_scope_depth}" EXIT
+		else
+			# shellcheck disable=SC2064
+			trap "pop_daemon_scope ${expected_scope_depth}" EXIT
+		fi
 
 		set_verbosity
 
@@ -430,7 +436,13 @@ if [[ $# -gt 0 ]]; then
 
 		export RUN_SUBTEST="${2}"
 		echo "==> Running subtest: ${2}"
-		run_test "test_${1}" "" "" "${TEST}"
+		if [[ ${BOOTSTRAP_PROVIDER} == fake ]]; then
+			# Run setup and teardown in the same private client store.
+			export RUN_LIST="test_${1},${TEST}"
+			run_test "test_${1}"
+		else
+			run_test "test_${1}" "" "" "${TEST}"
+		fi
 		TEST_RESULT=success
 		exit
 	fi

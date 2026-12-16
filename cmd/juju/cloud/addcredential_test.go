@@ -25,7 +25,7 @@ import (
 	"github.com/juju/juju/cmd/juju/cloud"
 	"github.com/juju/juju/environs"
 	environsTesting "github.com/juju/juju/environs/testing"
-	_ "github.com/juju/juju/internal/provider/dummy"
+	_ "github.com/juju/juju/internal/provider/dummy/testprovider"
 	_ "github.com/juju/juju/internal/provider/gce"
 	"github.com/juju/juju/internal/testing"
 	"github.com/juju/juju/rpc/params"

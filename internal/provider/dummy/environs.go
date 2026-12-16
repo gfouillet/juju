@@ -42,6 +42,8 @@ import (
 
 var logger = internallogger.GetLogger("juju.provider.dummy")
 
+type agentStarter func(string, *instancecfg.InstanceConfig) context.CancelFunc
+
 var transientErrorInjection chan error
 
 const BootstrapInstanceId = "localhost"
@@ -73,6 +75,7 @@ type OpDestroy struct {
 // environProvider represents the dummy provider.  There is only ever one
 // instance of this type (dummy)
 type environProvider struct {
+	startAgents            agentStarter
 	mu                     sync.Mutex
 	ops                    chan<- Operation
 	supportsSpaces         bool
@@ -84,18 +87,20 @@ type environProvider struct {
 // It can be shared between several environ values,
 // so that a given environment can be opened several times.
 type environState struct {
-	name    string
-	ops     chan<- Operation
-	mu      sync.Mutex
-	maxId   int // maximum instance id allocated so far.
-	maxAddr int // maximum allocated address last byte
-	insts   map[instance.Id]*dummyInstance
-	creator string
+	destroyed bool
+	name      string
+	ops       chan<- Operation
+	mu        sync.Mutex
+	maxId     int // maximum instance id allocated so far.
+	maxAddr   int // maximum allocated address last byte
+	insts     map[instance.Id]*dummyInstance
+	creator   string
 }
 
 // environ represents a client's connection to a given environment's
 // state.
 type environ struct {
+	startAgents agentStarter
 	environs.NoContainerAddressesEnviron
 
 	storage.ProviderRegistry
@@ -110,7 +115,8 @@ var _ environs.Environ = (*environ)(nil)
 
 var _ environs.Networking = (*environ)(nil)
 
-func init() {
+// Register registers the dummy provider for test fixtures.
+func Register() {
 	environs.RegisterProvider("dummy", &dummy)
 }
 
@@ -299,6 +305,7 @@ func (p *environProvider) Open(ctx context.Context, args environs.OpenParams, in
 		return nil, err
 	}
 	env := &environ{
+		startAgents:      p.startAgents,
 		ProviderRegistry: dummystorage.StorageProviders(),
 		name:             ecfg.Name(),
 		modelUUID:        args.Config.UUID(),
@@ -348,7 +355,18 @@ func (e *environ) checkBroken(method string) error {
 }
 
 // PrecheckInstance is specified in the environs.InstancePrechecker interface.
-func (*environ) PrecheckInstance(ctx context.Context, args environs.PrecheckInstanceParams) error {
+func (e *environ) PrecheckInstance(ctx context.Context, args environs.PrecheckInstanceParams) error {
+	if e.startAgents != nil && strings.HasPrefix(args.Placement, "zone=") {
+		zones, err := e.AvailabilityZones(ctx)
+		if err != nil {
+			return err
+		}
+		for _, zone := range zones {
+			if zone.Available() && args.Placement == "zone="+zone.Name() {
+				return nil
+			}
+		}
+	}
 	if args.Placement != "" && args.Placement != "valid" {
 		return fmt.Errorf("%s placement is invalid", args.Placement)
 	}
@@ -364,7 +382,9 @@ func (e *environ) ValidateProviderForNewModel(ctx context.Context) error {
 func (e *environ) CreateModelResources(ctx context.Context, args environs.CreateParams) error {
 	dummy.mu.Lock()
 	defer dummy.mu.Unlock()
-	dummy.state[e.modelUUID] = newState(e.name, dummy.ops)
+	if dummy.state[e.modelUUID] == nil {
+		dummy.state[e.modelUUID] = newState(e.name, dummy.ops)
+	}
 	return nil
 }
 
@@ -411,15 +431,7 @@ func (e *environ) Bootstrap(ctx environs.BootstrapContext, args environs.Bootstr
 
 	// Create an instance for the bootstrap node.
 	logger.Infof(ctx, "creating bootstrap instance")
-	i := &dummyInstance{
-		id:           BootstrapInstanceId,
-		addresses:    network.NewMachineAddresses([]string{"localhost"}).AsProviderAddresses(),
-		machineId:    agent.BootstrapControllerId,
-		firewallMode: e.Config().FirewallMode(),
-		state:        estate,
-		controller:   true,
-	}
-	estate.insts[i.id] = i
+	estate.addBootstrapInstance(e.Config().FirewallMode())
 	if estate.ops != nil {
 		estate.ops <- OpBootstrap{Context: ctx, Env: e.name, Args: args}
 	}
@@ -461,6 +473,17 @@ func (e *environ) Bootstrap(ctx environs.BootstrapContext, args environs.Bootstr
 		CloudBootstrapFinalizer: finalize,
 	}
 	return bsResult, nil
+}
+
+func (s *environState) addBootstrapInstance(firewallMode string) {
+	s.insts[BootstrapInstanceId] = &dummyInstance{
+		id:           BootstrapInstanceId,
+		addresses:    network.NewMachineAddresses([]string{"localhost"}).AsProviderAddresses(),
+		machineId:    agent.BootstrapControllerId,
+		firewallMode: firewallMode,
+		state:        s,
+		controller:   true,
+	}
 }
 
 func (e *environ) ControllerInstances(context.Context, string) ([]instance.Id, error) {
@@ -506,38 +529,35 @@ func (e *environ) AdoptResources(context.Context, string, semversion.Number) err
 	return nil
 }
 
-func (e *environ) Destroy(context.Context) (res error) {
+func (e *environ) Destroy(context.Context) error {
 	defer delay()
-	estate, err := e.state()
-	if err != nil {
-		if err == errNotPrepared {
-			return nil
-		}
-		return err
+
+	dummy.mu.Lock()
+	state, ok := dummy.state[e.modelUUID]
+	ops := dummy.ops
+	delete(dummy.state, e.modelUUID)
+	dummy.mu.Unlock()
+	if !ok {
+		return nil
 	}
-	defer func() {
-		// The estate is a pointer to a structure that is stored in the dummy global.
-		// The Listen method can change the ops channel of any state, and will do so
-		// under the covers. What we need to do is use the state mutex to add a memory
-		// barrier such that the ops channel we see here is the latest.
-		estate.mu.Lock()
-		ops := estate.ops
-		name := estate.name
-		delete(dummy.state, e.modelUUID)
-		estate.mu.Unlock()
-		if ops != nil {
-			ops <- OpDestroy{
-				Env:         name,
-				Cloud:       e.cloud.Name,
-				CloudRegion: e.cloud.Region,
-				Error:       res,
-			}
+	state.mu.Lock()
+	state.destroyed = true
+	for _, inst := range state.insts {
+		if inst.stopAgents != nil {
+			inst.stopAgents()
 		}
-	}()
-	if err := e.checkBroken("Destroy"); err != nil {
-		return err
 	}
-	return nil
+	state.mu.Unlock()
+	err := e.checkBroken("Destroy")
+	if ops != nil {
+		ops <- OpDestroy{
+			Env:         state.name,
+			Cloud:       e.cloud.Name,
+			CloudRegion: e.cloud.Region,
+			Error:       err,
+		}
+	}
+	return err
 }
 
 func (e *environ) DestroyController(ctx context.Context, _ string) error {
@@ -576,6 +596,10 @@ func (e *environ) StartInstance(ctx context.Context, args environs.StartInstance
 	}
 	estate.mu.Lock()
 	defer estate.mu.Unlock()
+
+	if estate.destroyed {
+		return nil, errNotPrepared
+	}
 
 	// check if an error has been injected on the transientErrorInjection channel (testing purposes)
 	select {
@@ -638,6 +662,9 @@ func (e *environ) StartInstance(ctx context.Context, args environs.StartInstance
 			Tags:           args.Constraints.Tags,
 			RootDiskSource: args.Constraints.RootDiskSource,
 		}
+		if zone == "" && e.startAgents != nil {
+			zone = "zone1"
+		}
 		if zone != "" {
 			hc.AvailabilityZone = &zone
 		}
@@ -697,6 +724,10 @@ func (e *environ) StartInstance(ctx context.Context, args environs.StartInstance
 			},
 		}
 	}
+	if e.startAgents != nil {
+		i.stopAgents = e.startAgents(e.modelUUID, args.InstanceConfig)
+		i.status = string(status.Running)
+	}
 	estate.insts[i.id] = i
 	estate.maxId++
 	return &environs.StartInstanceResult{
@@ -717,6 +748,9 @@ func (e *environ) StopInstances(_ context.Context, ids ...instance.Id) error {
 	estate.mu.Lock()
 	defer estate.mu.Unlock()
 	for _, id := range ids {
+		if inst := estate.insts[id]; inst != nil && inst.stopAgents != nil {
+			inst.stopAgents()
+		}
 		delete(estate.insts, id)
 	}
 	return nil
@@ -944,6 +978,10 @@ func (env *environ) Subnets(ctx context.Context, subnetIds []network.Id) ([]netw
 		ProviderId: "dummy-public",
 	}}
 
+	// The real provisioner can place machines in any advertised zone.
+	if env.startAgents != nil {
+		allSubnets[1].AvailabilityZones = []string{"zone3", "zone4"}
+	}
 	// Filter result by ids, if given.
 	var result []network.SubnetInfo
 	for _, subId := range subnetIds {
@@ -1017,6 +1055,7 @@ func (*environ) Provider() environs.EnvironProvider {
 }
 
 type dummyInstance struct {
+	stopAgents   context.CancelFunc
 	state        *environState
 	id           instance.Id
 	status       string

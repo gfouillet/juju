@@ -269,6 +269,14 @@ run_offer_consume_cross_controller() {
 
 # run_offer_find_non_admin tests that a non-admin user who has been granted read
 # access to an offer can successfully run 'juju find-offers' and see the offer.
+wait_for_test_offer() {
+	if [[ ${BOOTSTRAP_PROVIDER} == fake ]]; then
+		juju show-offer dummy-offer --format=json >/dev/null
+	else
+		wait_for "dummy-source" "$(idle_condition "dummy-source")"
+	fi
+}
+
 run_offer_find_non_admin() {
 	echo
 
@@ -279,17 +287,17 @@ run_offer_find_non_admin() {
 	juju deploy juju-qa-dummy-source --base ubuntu@22.04
 	juju offer dummy-source:sink dummy-offer
 
-	wait_for "dummy-source" "$(idle_condition "dummy-source")"
+	wait_for_test_offer
 
 	echo "Create non-admin user and register them"
 	juju remove-user -y offeruser 2>/dev/null || true
 	OUT=$(juju add-user offeruser)
 	REG_CMD=$(echo "$OUT" | grep register | xargs)
 
-	rm -rf /tmp/offeruser || true
-	mkdir -p /tmp/offeruser
+	local offer_user_data
+	offer_user_data=$(mktemp -d "${CREDS_DIR}/offer-user.XXXXXXXX")
 	# Inputs: password, confirm password, controller name, login password
-	printf 'secret\nsecret\ntest-offer-find\nsecret\n' | JUJU_DATA=/tmp/offeruser ${REG_CMD}
+	printf 'secret\nsecret\ntest-offer-find\nsecret\n' | JUJU_DATA="${offer_user_data}" ${REG_CMD}
 
 	echo "Grant non-admin user read access to the offer"
 	juju grant offeruser read "admin/model-offer-find.dummy-offer"
@@ -299,13 +307,12 @@ run_offer_find_non_admin() {
 	# resolve the controller name without requiring a current model to be set
 	# (the non-admin user has no models of their own).
 
-	JUJU_MODEL="test-offer-find:admin/model-offer-find" JUJU_DATA=/tmp/offeruser \
+	JUJU_MODEL="test-offer-find:admin/model-offer-find" JUJU_DATA="${offer_user_data}" \
 		juju find-offers --format=yaml |
 		yq -r 'has("test-offer-find:admin/model-offer-find.dummy-offer")' |
 		check true
 
 	echo "Clean up"
-	rm -rf /tmp/offeruser
 	destroy_model "model-offer-find"
 }
 
@@ -326,11 +333,12 @@ run_offer_find_external_user() {
 	local idp_pid idp_port
 	# On cold GitHub Actions caches, Go logs downloads to stderr, not the URL/key stream.
 	: >"${IDP_OUTPUT}"
-	go run -exec "$(track_daemon_exec_trampoline)" \
-		github.com/juju/juju/tests/tools/test-identity-provider \
-		--username testextuser >"${IDP_OUTPUT}" 2>"${idp_stderr}" &
+	# Track the executable itself. Compiling separately also keeps compiler
+	# output out of the discharger's two-line startup protocol.
+	local idp_bin="${TEST_DIR}/test-identity-provider"
+	go build -o "${idp_bin}" github.com/juju/juju/tests/tools/test-identity-provider
+	"${idp_bin}" --username testextuser >"${IDP_OUTPUT}" 2>"${idp_stderr}" &
 	idp_pid=$!
-	# Track go run too, so cleanup also covers compilation before the trampoline.
 	track_daemon_pid "${idp_pid}"
 
 	IDP_URL=""
@@ -368,7 +376,12 @@ run_offer_find_external_user() {
 		--config allow-model-access=true"
 
 	file="${TEST_DIR}/test-offer-find-external.log"
-	juju_bootstrap "${BOOTSTRAP_CLOUD:-localhost}" "ctrl-extuser-idp" "model-offer-ext" "${file}"
+	if [[ ${BOOTSTRAP_PROVIDER} == fake ]]; then
+		use_dedicated_fake_controller ctrl-extuser-idp
+		bootstrap_fake_controller model-offer-ext "${file}"
+	else
+		juju_bootstrap "${BOOTSTRAP_CLOUD:-localhost}" "ctrl-extuser-idp" "model-offer-ext" "${file}"
+	fi
 
 	# Grant the external user controller-level access so they can query offers.
 	juju grant testextuser@external superuser
@@ -377,14 +390,14 @@ run_offer_find_external_user() {
 	juju deploy juju-qa-dummy-source --base ubuntu@22.04
 	juju offer dummy-source:sink dummy-offer
 
-	wait_for "dummy-source" "$(idle_condition "dummy-source")"
+	wait_for_test_offer
 
 	# Retrieve one of the API endpoints for the external-user login step.
 	CTRL_ENDPOINT=$(juju show-controller ctrl-extuser-idp --format=yaml |
 		yq -r '."ctrl-extuser-idp".details."api-endpoints"[0]')
 
 	echo "Login as testextuser@external (auto-approved by test identity provider)"
-	TEST_EXTUSER_DIR="$(mktemp -d)"
+	TEST_EXTUSER_DIR="$(mktemp -d "${CREDS_DIR}/external-user.XXXXXXXX")"
 
 	# --no-prompt suppresses all interactive input including the CA cert trust
 	# prompt; --trust auto-approves the self-signed controller certificate.

@@ -28,8 +28,7 @@ run_bootstrap_authorized_keys_loaded() {
 	ssh-keygen -t ed25519 -f "$extra_key_file" -C "isgreat@juju.is" -P ""
 
 	(
-		export HOME="${SUB_TEST_DIR}"
-		export JUJU_DATA="${JUJU_DATA:=$juju_home_dir}"
+		use_authorized_keys_test_home "${SUB_TEST_DIR}" "${juju_home_dir}"
 
 		bootstrap_additional_args=(--config "'authorized-keys=$(cat ${extra_key_file_pub})'")
 		BOOTSTRAP_ADDITIONAL_ARGS="${bootstrap_additional_args[*]}" \
@@ -77,8 +76,7 @@ run_bootstrap_authorized_keys_default() {
 	ssh-keygen -t ed25519 -f "$default_key_file" -C "isgreat@juju.is" -P ""
 
 	(
-		export HOME="${SUB_TEST_DIR}"
-		export JUJU_DATA="${JUJU_DATA:=$juju_home_dir}"
+		use_authorized_keys_test_home "${SUB_TEST_DIR}" "${juju_home_dir}"
 
 		BOOTSTRAP_REUSE=false \
 			bootstrap "authorized-keys-default" "$log_file"
@@ -94,6 +92,20 @@ run_bootstrap_authorized_keys_default() {
 
 		destroy_controller "$BOOTSTRAPPED_JUJU_CTRL_NAME"
 	)
+}
+
+use_authorized_keys_test_home() {
+	if [[ ${BOOTSTRAP_PROVIDER} == fake ]]; then
+		# Keep the rootless Podman image store while isolating Juju and SSH.
+		export XDG_DATA_HOME="${XDG_DATA_HOME:-${HOME}/.local/share}"
+		export XDG_CONFIG_HOME="${XDG_CONFIG_HOME:-${HOME}/.config}"
+		export JUJU_DATA="$2"
+		use_dedicated_fake_controller "ctrl-$(rnd_str)"
+	else
+		export JUJU_DATA="${JUJU_DATA:-$2}"
+	fi
+	export HOME="$1"
+	unset SNAP_REAL_HOME
 }
 
 test_bootstrap_authorized_keys() {

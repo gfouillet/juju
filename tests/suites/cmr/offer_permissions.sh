@@ -24,7 +24,7 @@ run_offer_permissions() {
 	juju deploy juju-qa-dummy-source --base ubuntu@22.04
 	juju offer dummy-source:sink dummy-offer
 
-	wait_for "dummy-source" "$(idle_condition "dummy-source")"
+	wait_for_test_offer
 
 	echo "Check list-offer output"
 	juju list-offers --format=json | yq -r 'has("dummy-offer")' | check true

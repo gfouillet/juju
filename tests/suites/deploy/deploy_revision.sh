@@ -87,6 +87,8 @@ run_deploy_revision_refresh() {
 	wait_for "juju-qa-test" "$(charm_rev "juju-qa-test" 21)"
 	wait_for "juju-qa-test" "$(charm_channel "juju-qa-test" "latest/edge")"
 
+	wait_for_current_unit_revision juju-qa-test
+
 	destroy_model "${model_name}"
 }
 

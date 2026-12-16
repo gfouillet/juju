@@ -76,6 +76,10 @@ ensure() {
 # bootstrap <model name> <file to output logs>
 # ```
 bootstrap() {
+	if [[ ${BOOTSTRAP_PROVIDER:-} == fake ]]; then
+		bootstrap_fake_controller "$1" "$2"
+		return
+	fi
 	local cloud name output model bootstrapped_name
 	# Handle provider aliases.
 	case "${BOOTSTRAP_PROVIDER:-}" in
@@ -563,6 +567,10 @@ add_client_ssh_key_to_juju_model() {
 # destroy_model <model name>
 # ```
 destroy_model() {
+	if [[ ${BOOTSTRAP_PROVIDER:-} == fake ]]; then
+		timeout "${DESTROY_TIMEOUT}" juju destroy-model --no-prompt --destroy-storage "$1"
+		return
+	fi
 	if [[ -n ${SKIP_DESTROY} ]]; then
 		echo "====> Skipping destroy model"
 		return
@@ -655,6 +663,10 @@ remove_tracked_model() {
 # destroy_controller <controller name>
 # ```
 destroy_controller() {
+	if [[ ${BOOTSTRAP_PROVIDER:-} == fake ]]; then
+		destroy_fake_controller "$1"
+		return
+	fi
 	if [[ -n ${SKIP_DESTROY} ]]; then
 		echo "====> Skipping destroy controller"
 		return
